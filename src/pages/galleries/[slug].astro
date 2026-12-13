@@ -27,8 +27,6 @@ interface ResolvedItem {
   meta: ImageMeta | null;
   /** src used by the lightbox (viewport tier) */
   lightboxSrc: string;
-  /** already-downloaded thumbnail → instant zoom-in animation */
-  msrc: string;
   alt: string;
 }
 
@@ -55,7 +53,6 @@ export async function getStaticPaths() {
         item,
         meta,
         lightboxSrc: imageUrl(item.image, maxWidth, meta, { q: site.image.quality.full }),
-        msrc: imageUrl(item.image, 828, meta, { q: site.image.quality.thumb }),
         alt: altFromHtml(item.description, `${entry.data.title} — image ${i + 1}`),
       } satisfies ResolvedItem;
     });
@@ -97,14 +94,6 @@ const dateFormatter = new Intl.DateTimeFormat(site.lang, {
 
 const galleryData = {
   fullResOnZoom: site.image.lightbox.fullResOnZoom,
-  items: items.map((it) => ({
-    src: it.lightboxSrc,
-    msrc: it.msrc,
-    w: it.meta?.width ?? 1920,
-    h: it.meta?.height ?? Math.round((1920 * 2) / 3),
-    fullSrc: it.item.image,
-    caption: it.item.description ?? '',
-  })),
 };
 
 const jsonLd = {
@@ -191,6 +180,11 @@ const jsonLd = {
             href={it.item.image}
             target="_blank"
             rel="noopener"
+            data-pswp-src={it.lightboxSrc}
+            data-pswp-width={it.meta?.width ?? 1920}
+            data-pswp-height={it.meta?.height ?? 1280}
+            data-full-src={it.item.image}
+            data-caption={it.item.description ?? ''}
             data-reveal
             aria-label={it.alt}
           >
@@ -238,24 +232,43 @@ const jsonLd = {
     import 'photoswipe/style.css';
     import PhotoSwipeLightbox from 'photoswipe/lightbox';
 
-    const dataEl = document.getElementById('gallery-data');
-    if (dataEl) {
+    const captionGap = 12;
+    const captionMaxHeight = (viewportHeight: number) => Math.min(96, Math.floor(viewportHeight * 0.24));
+    let activeLightbox: PhotoSwipeLightbox | undefined;
+
+    const initLightbox = () => {
+      const gallery = document.querySelector<HTMLElement>('.masonry');
+      const dataEl = document.getElementById('gallery-data');
+      if (activeLightbox || !gallery || !dataEl) return;
       const config = JSON.parse(dataEl.textContent ?? '{}');
 
       const lightbox = new PhotoSwipeLightbox({
-        gallery: '.masonry',
+        // Item data (src, dimensions, caption…) is read from the anchor's
+        // data-* attributes — see data-pswp-* on .masonry-item above.
+        gallery,
         children: 'a',
-        dataSource: config.items,
         showHideAnimationType: 'zoom',
         zoom: true,
         wheelToZoom: true,
         maxZoomLevel: 4,
         bgOpacity: 0.94,
-        padding: { top: 20, bottom: 20, left: 12, right: 12 },
+        paddingFn: (viewport, data) => ({
+          top: data.caption ? 50 : 20,
+          bottom: data.caption ? 20 + captionGap + captionMaxHeight(viewport.y) : 20,
+          left: 12,
+          right: 12,
+        }),
         pswpModule: () => import('photoswipe'),
       });
 
-      // Caption bar fed from the front-matter descriptions (may contain HTML).
+      // Inject the non-standard fields carried on the anchor.
+      lightbox.addFilter('domItemData', (itemData, element) => {
+        itemData.caption = element.dataset.caption?.trim();
+        if (element.dataset.fullSrc) itemData.fullSrc = element.dataset.fullSrc;
+        return itemData;
+      });
+
+      // Front matter supports formatted captions, including links.
       lightbox.on('uiRegister', () => {
         lightbox.pswp?.ui.registerElement({
           name: 'gallery-caption',
@@ -263,14 +276,36 @@ const jsonLd = {
           isButton: false,
           appendTo: 'root',
           onInit: (el, pswp) => {
-            const update = () => {
-              const data = pswp.currSlide?.data;
-              const caption = data?.caption ?? '';
-              el.innerHTML = caption;
-              el.classList.toggle('has-caption', Boolean(caption));
+            el.hidden = true;
+            el.setAttribute('aria-live', 'polite');
+            el.addEventListener('wheel', (event) => event.stopPropagation());
+            el.addEventListener('keydown', (event) => {
+              if (event.key === 'ArrowUp' || event.key === 'ArrowDown') event.stopPropagation();
+            });
+
+            const layout = () => {
+              const slide = pswp.currSlide;
+              if (!slide?.data.caption) return;
+              const initialZoom = slide.zoomLevels.initial;
+              el.hidden = Math.abs(slide.currZoomLevel - initialZoom) > 0.001;
+              if (el.hidden) return;
+
+              el.style.maxHeight = `${captionMaxHeight(pswp.viewportSize.y)}px`;
+              const imageBottom = slide.bounds.center.y + Math.round(slide.height * initialZoom);
+              const maxTop = pswp.viewportSize.y - el.offsetHeight - 12;
+              el.style.top = `${Math.min(imageBottom + captionGap, maxTop)}px`;
+              el.tabIndex = el.scrollHeight > el.clientHeight ? 0 : -1;
             };
-            pswp.on('change', update);
-            update();
+
+            pswp.on('change', () => {
+              const caption = pswp.currSlide?.data.caption ?? '';
+              el.innerHTML = caption;
+              el.hidden = !caption;
+              layout();
+              el.scrollTop = 0;
+            });
+            pswp.on('resize', layout);
+            pswp.on('zoomPanUpdate', layout);
           },
         });
       });
@@ -300,7 +335,15 @@ const jsonLd = {
         });
       });
 
+      activeLightbox = lightbox;
       lightbox.init();
-    }
+    };
+
+    initLightbox();
+    document.addEventListener('astro:page-load', initLightbox);
+    document.addEventListener('astro:before-swap', () => {
+      activeLightbox?.destroy();
+      activeLightbox = undefined;
+    });
   </script>
 </Base>
