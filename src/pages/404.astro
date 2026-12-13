@@ -1,0 +1,16 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import { site } from '../site.config';
+---
+
+<Base title={`404 · ${site.title}`} noindex>
+  <div class="shell error-page">
+    <p class="error-code">404</p>
+    <p>This page got lost somewhere between two exposures.</p>
+    <a class="home-link" href="/">
+      <Icon name="arrow-left" size={15} />
+      Back to the gallery
+    </a>
+  </div>
+</Base>

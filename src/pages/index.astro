@@ -1,0 +1,163 @@
+---
+import { getCollection, type CollectionEntry } from 'astro:content';
+import Base from '../layouts/Base.astro';
+import SmartImage from '../components/SmartImage.astro';
+import Icon from '../components/Icon.astro';
+import Card from '../components/Card.astro';
+import { site } from '../site.config';
+import {
+  getImageMeta,
+  mapWithConcurrency,
+  coverIndex,
+  imageUrl,
+  preloadSrcset,
+  altFromHtml,
+  type ImageMeta,
+} from '../lib/images';
+
+type GalleryEntry = CollectionEntry<'galleries'>;
+
+const entries = (await getCollection('galleries')).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf(),
+);
+
+/** Cover image (old front-matter semantics: 0-based `card-image` index) */
+function coverOf(entry: GalleryEntry) {
+  const gallery = entry.data.gallery;
+  const idx = coverIndex(gallery.length, entry.data['card-image']);
+  return { item: gallery[idx], focalY: entry.data['card-offset'] };
+}
+
+const covers = entries.map(coverOf);
+const metas = await mapWithConcurrency(covers, 6, ({ item }) =>
+  getImageMeta(item.image, { width: item.width, height: item.height }),
+);
+
+const hero = entries[0];
+const heroMeta: ImageMeta | null = metas[0] ?? null;
+const heroFocal = covers[0]?.focalY;
+const heroUrl = `/galleries/${hero?.id ?? ''}/`;
+
+const heroSrcset = hero
+  ? preloadSrcset(covers[0].item.image, heroMeta, [828, 1080, 1440, 1920, 2560], {
+      crop: { aspect: [21, 9], focalY: heroFocal },
+      q: site.image.quality.thumb,
+    })
+  : undefined;
+const heroFallback = hero
+  ? imageUrl(covers[0].item.image, 1080, heroMeta, {
+      crop: { aspect: [21, 9], focalY: heroFocal },
+      q: site.image.quality.thumb,
+    })
+  : undefined;
+
+const ogImage = hero
+  ? imageUrl(covers[0].item.image, 1200, heroMeta, {
+      crop: { aspect: [21, 9], focalY: heroFocal },
+      q: site.image.quality.thumb,
+    })
+  : undefined;
+
+const rest = entries.slice(1);
+const dateFormatter = new Intl.DateTimeFormat(site.lang, {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+});
+---
+
+<Base title={`${site.title} — ${site.tagline}`} description={site.description} image={ogImage}>
+  <Fragment slot="head">
+    {
+      hero && heroSrcset && heroFallback && (
+        <link
+          rel="preload"
+          as="image"
+          href={heroFallback}
+          imagesrcset={heroSrcset}
+          imagesizes="100vw"
+          fetchpriority="high"
+        />
+      )
+    }
+  </Fragment>
+
+  {
+    hero && (
+      <section class="hero">
+        <a href={heroUrl} class="hero-link">
+          <SmartImage
+            src={covers[0].item.image}
+            alt={altFromHtml(covers[0].item.description, hero.data.title)}
+            meta={heroMeta}
+            crop={{ aspect: [21, 9], focalY: heroFocal }}
+            sizes="100vw"
+            tiers={[828, 1080, 1440, 1920, 2560]}
+            priority="high"
+            fallbackWidth={1080}
+            transitionName={`gallery-${hero.id}`}
+          />
+          <div class="hero-text">
+            <p class="hero-kicker">Latest gallery</p>
+            <h1>{hero.data.title}</h1>
+            <p class="hero-meta">
+              <span>
+                <Icon name="calendar" size={14} />
+                <time datetime={hero.data.date.toISOString()}>
+                  {dateFormatter.format(hero.data.date)}
+                </time>
+              </span>
+              {hero.data.place && (
+                <span>
+                  <Icon name="map-pin" size={14} />
+                  {hero.data.place}
+                </span>
+              )}
+              <span>
+                <Icon name="arrow-right" size={14} />
+                View gallery
+              </span>
+            </p>
+          </div>
+        </a>
+      </section>
+    )
+  }
+
+  {
+    entries.length === 0 && (
+      <section class="shell">
+        <div class="empty-state">
+          <p>
+            No galleries yet. Add a markdown file to <code>src/content/galleries/</code> — see the
+            README for the front matter reference.
+          </p>
+        </div>
+      </section>
+    )
+  }
+
+  {
+    rest.length > 0 && (
+      <section class="shell">
+        <div class="intro">
+          <p class="lead">{site.tagline}</p>
+        </div>
+        <div class="cover-grid">
+          {rest.map((entry, i) => (
+            <Card
+              href={`/galleries/${entry.id}/`}
+              title={entry.data.title}
+              date={entry.data.date}
+              src={covers[i + 1].item.image}
+              meta={metas[i + 1] ?? null}
+              focalY={covers[i + 1].focalY}
+              index={i}
+              transitionName={`gallery-${entry.id}`}
+            />
+          ))}
+        </div>
+      </section>
+    )
+  }
+</Base>

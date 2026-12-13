@@ -1,9 +1,14 @@
-_site
-Gemfile.lock
-.sass-cache
-.jekyll-metadata
+# dependencies
+node_modules/
+
+# build output
+dist/
+.astro/
+
+# build-time image metadata cache (dimensions + LQIP placeholders)
+.image-cache/
+
+# misc
 .DS_Store
-.jekyll-cache
-*.gem
-run.bat
-node_modules/.bin/
+*.local
+npm-debug.log*

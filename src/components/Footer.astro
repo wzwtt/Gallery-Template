@@ -1,0 +1,27 @@
+---
+import { site } from '../site.config';
+import Icon from './Icon.astro';
+
+const year = new Date().getFullYear();
+---
+
+<footer class="site-footer">
+  <div class="shell footer-inner">
+    <div class="footer-social">
+      {
+        site.social.map((item) => (
+          <a href={item.href} aria-label={item.label} title={item.label} target="_blank" rel="noopener">
+            <Icon name={item.icon} size={17} />
+          </a>
+        ))
+      }
+      <a href="/rss.xml" aria-label="RSS feed" title="RSS feed" target="_blank" rel="noopener">
+        <Icon name="rss" size={16} />
+      </a>
+    </div>
+    <p class="footer-note">
+      © {year}
+      {site.author.name} · <a href="https://astro.build" target="_blank" rel="noopener">Built with Astro</a>
+    </p>
+  </div>
+</footer>

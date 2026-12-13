@@ -1,0 +1,29 @@
+---
+import { site } from '../site.config';
+import Icon from './Icon.astro';
+---
+
+<header class="site-header">
+  <div class="shell header-inner">
+    <a class="site-title" href="/">{site.title}</a>
+    <nav class="site-nav" aria-label="Primary">
+      {
+        site.nav.map((item) => (
+          <a href={item.href} class="nav-link">
+            {item.label}
+          </a>
+        ))
+      }
+      <button
+        class="theme-toggle"
+        type="button"
+        data-theme-toggle
+        aria-label="Toggle color theme"
+        title="Toggle color theme"
+      >
+        <Icon name="sun" size={17} class="icon-sun" />
+        <Icon name="moon" size={17} class="icon-moon" />
+      </button>
+    </nav>
+  </div>
+</header>

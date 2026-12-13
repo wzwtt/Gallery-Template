@@ -1,0 +1,103 @@
+---
+/**
+ * The single image component of the template.
+ *
+ * - `<picture>` with a configurable format stack (WebP by default;
+ *   add 'avif' / 'jxl' in site.config when your CDN supports them).
+ *   Format selection happens before any request, so extra sources
+ *   cost nothing for browsers that ignore them.
+ * - srcset tiers with a precise `sizes` attribute — visitors only
+ *   download the tier they actually need.
+ * - Inlined LQIP placeholder + fade-in on load (zero extra requests).
+ * - Intrinsic dimensions at build time → zero layout shift.
+ * - The `<img>` fallback is alpha-aware: JPEG when the image has no
+ *   transparency (smallest universal format), WebP otherwise.
+ */
+import { site } from '../site.config';
+import {
+  srcsetFor,
+  imageUrl,
+  FORMAT_MIME,
+  type ImageMeta,
+  type CropOptions,
+} from '../lib/images';
+
+interface Props {
+  /** Original image URL */
+  src: string;
+  alt: string;
+  meta?: ImageMeta | null;
+  /** CSS sizes attribute */
+  sizes: string;
+  /** Cover-crop mode: exact aspect + optional focal point (0–100, % from top) */
+  crop?: CropOptions;
+  /** Display tiers for this slot (defaults to the masonry set) */
+  tiers?: number[];
+  /** 'high' marks the LCP image (eager + fetchpriority) */
+  priority?: 'high' | 'auto';
+  /** Width used for the <img> fallback src */
+  fallbackWidth?: number;
+  class?: string;
+  imgClass?: string;
+  transitionName?: string;
+}
+
+const {
+  src,
+  alt,
+  meta = null,
+  sizes,
+  crop,
+  tiers = [480, 640, 828, 1080, 1440],
+  priority = 'auto',
+  fallbackWidth = 640,
+  class: className,
+  imgClass,
+  transitionName,
+} = Astro.props;
+
+const { formats } = site.image;
+const q = site.image.quality.thumb;
+
+const sources = formats.map((format) => ({
+  type: FORMAT_MIME[format],
+  srcset: srcsetFor(src, meta, tiers, { crop, format, q }),
+}));
+
+const lastFormat = formats[formats.length - 1];
+const fallbackFormat = !crop && meta && !meta.hasAlpha ? 'jpg' : lastFormat;
+const fallbackSrc = imageUrl(src, fallbackWidth, meta, {
+  crop,
+  format: fallbackFormat as never,
+  q,
+});
+
+const ratio = crop ? crop.aspect : meta ? [meta.width, meta.height] : [3, 2];
+const ratioStyle = `aspect-ratio: ${ratio[0]} / ${ratio[1]};`;
+const widthAttr = Math.round(ratio[0] * 100);
+const heightAttr = Math.round(ratio[1] * 100);
+
+const wrapperClass = ['smart-image', meta?.lqip ? 'has-lqip' : '', className ?? '']
+  .filter(Boolean)
+  .join(' ');
+const lqipStyle = meta?.lqip ? `background-image: url('${meta.lqip}');` : undefined;
+---
+
+<picture class={wrapperClass} style={lqipStyle}>
+  {sources.map((s) => <source type={s.type} srcset={s.srcset} sizes={sizes} />)}
+  <img
+    src={fallbackSrc}
+    alt={alt}
+    width={widthAttr}
+    height={heightAttr}
+    style={ratioStyle}
+    loading={priority === 'high' ? 'eager' : 'lazy'}
+    decoding="async"
+    fetchpriority={priority === 'high' ? 'high' : undefined}
+    class={imgClass}
+    transition:name={transitionName}
+    onload="this.dataset.loaded='true'"
+    onerror="this.onerror=null;this.src=this.dataset.fallback||this.src"
+    data-fallback={src}
+  />
+</picture>

@@ -1,0 +1,42 @@
+---
+import SmartImage from './SmartImage.astro';
+import type { ImageMeta } from '../lib/images';
+import { site } from '../site.config';
+
+interface Props {
+  href: string;
+  title: string;
+  date: Date;
+  src: string;
+  meta: ImageMeta | null;
+  /** Vertical focal point in % (0 = top, 100 = bottom) */
+  focalY?: number;
+  index?: number;
+  transitionName?: string;
+}
+
+const { href, title, date, src, meta, focalY, index = 0, transitionName } = Astro.props;
+
+const delay = Math.min(index * 70, 560);
+const dateFormatter = new Intl.DateTimeFormat(site.lang, {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+});
+---
+
+<a class="card" href={href} data-reveal style={`--reveal-delay: ${delay}ms;`}>
+  <SmartImage
+    src={src}
+    alt={title}
+    meta={meta}
+    crop={{ aspect: [4, 5], focalY }}
+    sizes="(min-width: 1100px) 19vw, (min-width: 640px) 45vw, 92vw"
+    tiers={[320, 480, 640, 828, 1080]}
+    transitionName={transitionName}
+  />
+  <div class="card-caption">
+    <h2>{title}</h2>
+    <time datetime={date.toISOString()}>{dateFormatter.format(date)}</time>
+  </div>
+</a>

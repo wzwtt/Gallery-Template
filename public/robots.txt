@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://gallery-template.wzwtt.eu.org/sitemap-index.xml

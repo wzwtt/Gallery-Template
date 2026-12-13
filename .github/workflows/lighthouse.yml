@@ -1,0 +1,42 @@
+name: Lighthouse
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lighthouse:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # Informational: reports Lighthouse scores on every build.
+      - name: Run Lighthouse CI
+        run: |
+          npm install -g @lhci/cli@0.15.x
+          lhci autorun \
+            --collect.staticDistDir=dist \
+            --collect.numberOfRuns=2 \
+            --assert.assertions.categories:performance=0.9 \
+            --assert.assertions.categories:accessibility=0.95 \
+            --assert.assertions.categories:seo=0.95 \
+            --assert.assertions.categories:best-practices=0.9 || true
+        env:
+          LHCI_GITHUB_APP_TOKEN: ${{ secrets.LHCI_GITHUB_APP_TOKEN }}

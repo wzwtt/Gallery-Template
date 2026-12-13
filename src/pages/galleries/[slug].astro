@@ -1,0 +1,306 @@
+---
+import { getCollection, type CollectionEntry } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import SmartImage from '../../components/SmartImage.astro';
+import Icon from '../../components/Icon.astro';
+import { site } from '../../site.config';
+import {
+  getImageMeta,
+  mapWithConcurrency,
+  coverIndex,
+  imageUrl,
+  preloadSrcset,
+  altFromHtml,
+  safeJson,
+  type ImageMeta,
+} from '../../lib/images';
+
+type GalleryEntry = CollectionEntry<'galleries'>;
+interface GalleryItem {
+  image: string;
+  description?: string;
+  width?: number;
+  height?: number;
+}
+interface ResolvedItem {
+  item: GalleryItem;
+  meta: ImageMeta | null;
+  /** src used by the lightbox (viewport tier) */
+  lightboxSrc: string;
+  /** already-downloaded thumbnail → instant zoom-in animation */
+  msrc: string;
+  alt: string;
+}
+
+export async function getStaticPaths() {
+  const entries = (await getCollection('galleries')).sort(
+    (a, b) => b.data.date.valueOf() - a.data.date.valueOf(),
+  );
+
+  // Resolve dimensions + LQIP for every image once, with bounded concurrency.
+  const allItems: GalleryItem[] = entries.flatMap((e) => e.data.gallery);
+  const allMetas = await mapWithConcurrency(allItems, 6, (item) =>
+    getImageMeta(item.image, { width: item.width, height: item.height }),
+  );
+
+  let cursor = 0;
+  const perEntry = entries.map((entry) => {
+    const items = entry.data.gallery.map((item, i) => {
+      const meta = allMetas[cursor++] ?? null;
+      const maxWidth = Math.min(
+        site.image.lightbox.maxWidth,
+        meta?.width ?? site.image.lightbox.maxWidth,
+      );
+      return {
+        item,
+        meta,
+        lightboxSrc: imageUrl(item.image, maxWidth, meta, { q: site.image.quality.full }),
+        msrc: imageUrl(item.image, 828, meta, { q: site.image.quality.thumb }),
+        alt: altFromHtml(item.description, `${entry.data.title} — image ${i + 1}`),
+      } satisfies ResolvedItem;
+    });
+    return { entry, items };
+  });
+
+  return perEntry.map(({ entry, items }, i) => ({
+    params: { slug: entry.id },
+    props: {
+      entry,
+      items,
+      prev: perEntry[i + 1]?.entry ?? null,
+      next: perEntry[i - 1]?.entry ?? null,
+    },
+  }));
+}
+
+const { entry, items, prev, next } = Astro.props;
+
+/** Banner: `banner-image` index, falling back to `card-image`, then 0 */
+const bannerIdx = coverIndex(items.length, entry.data['banner-image'] ?? entry.data['card-image']);
+const banner = items[bannerIdx];
+const bannerFocal = entry.data['banner-offset'] ?? entry.data['card-offset'];
+
+const bannerPreload = preloadSrcset(banner.item.image, banner.meta, [828, 1080, 1440, 1920, 2560], {
+  crop: { aspect: [21, 9], focalY: bannerFocal },
+  q: site.image.quality.thumb,
+});
+const bannerFallback = imageUrl(banner.item.image, 1080, banner.meta, {
+  crop: { aspect: [21, 9], focalY: bannerFocal },
+  q: site.image.quality.thumb,
+});
+
+const dateFormatter = new Intl.DateTimeFormat(site.lang, {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+});
+
+const galleryData = {
+  fullResOnZoom: site.image.lightbox.fullResOnZoom,
+  items: items.map((it) => ({
+    src: it.lightboxSrc,
+    msrc: it.msrc,
+    w: it.meta?.width ?? 1920,
+    h: it.meta?.height ?? Math.round((1920 * 2) / 3),
+    fullSrc: it.item.image,
+    caption: it.item.description ?? '',
+  })),
+};
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'ImageGallery',
+  name: entry.data.title,
+  datePublished: entry.data.date.toISOString(),
+  ...(entry.data.description && { description: entry.data.description }),
+  ...(entry.data.place && { contentLocation: entry.data.place }),
+  image: items.slice(0, 24).map((it) => it.lightboxSrc),
+};
+---
+
+<Base
+  title={`${entry.data.title} · ${site.title}`}
+  description={entry.data.description ?? site.description}
+  image={banner.lightboxSrc}
+>
+  <Fragment slot="head">
+    <link
+      rel="preload"
+      as="image"
+      href={bannerFallback}
+      imagesrcset={bannerPreload}
+      imagesizes="100vw"
+      fetchpriority="high"
+    />
+    <script type="application/ld+json" set:html={safeJson(jsonLd)} />
+  </Fragment>
+
+  <section class="banner">
+    <SmartImage
+      src={banner.item.image}
+      alt={banner.alt}
+      meta={banner.meta}
+      crop={{ aspect: [21, 9], focalY: bannerFocal }}
+      sizes="100vw"
+      tiers={[828, 1080, 1440, 1920, 2560]}
+      priority="high"
+      fallbackWidth={1080}
+      transitionName={`gallery-${entry.id}`}
+    />
+    <div class="banner-text">
+      <h1>{entry.data.title}</h1>
+      <p class="banner-meta">
+        <span>
+          <Icon name="calendar" size={14} />
+          <time datetime={entry.data.date.toISOString()}>{dateFormatter.format(entry.data.date)}</time>
+        </span>
+        {
+          entry.data.place && (
+            <span>
+              <Icon name="map-pin" size={14} />
+              {entry.data.place}
+            </span>
+          )
+        }
+        {
+          entry.data.camera && (
+            <span>
+              <Icon name="camera" size={14} />
+              {entry.data.camera}
+            </span>
+          )
+        }
+      </p>
+    </div>
+  </section>
+
+  <div class="shell">
+    {
+      entry.data.description && (
+        <p class="gallery-description" data-reveal>
+          {entry.data.description}
+        </p>
+      )
+    }
+
+    <div class="masonry">
+      {
+        items.map((it) => (
+          <a
+            class="masonry-item"
+            href={it.item.image}
+            target="_blank"
+            rel="noopener"
+            data-reveal
+            aria-label={it.alt}
+          >
+            <SmartImage
+              src={it.item.image}
+              alt={it.alt}
+              meta={it.meta}
+              sizes="(min-width: 1100px) 30vw, (min-width: 640px) 45vw, 92vw"
+              tiers={[480, 640, 828, 1080, 1440]}
+            />
+          </a>
+        ))
+      }
+    </div>
+
+    {
+      (prev || next) && (
+        <nav class="gallery-nav" aria-label="More galleries">
+          {prev && (
+            <a href={`/galleries/${prev.id}/`} class="prev">
+              <span class="dir">
+                <Icon name="arrow-left" size={13} />
+                Newer
+              </span>
+              <span class="title">{prev.data.title}</span>
+            </a>
+          )}
+          {next && (
+            <a href={`/galleries/${next.id}/`} class="next">
+              <span class="dir">
+                Older
+                <Icon name="arrow-right" size={13} />
+              </span>
+              <span class="title">{next.data.title}</span>
+            </a>
+          )}
+        </nav>
+      )
+    }
+  </div>
+
+  <script type="application/json" id="gallery-data" set:html={safeJson(galleryData)} />
+
+  <script>
+    import 'photoswipe/style.css';
+    import PhotoSwipeLightbox from 'photoswipe/lightbox';
+
+    const dataEl = document.getElementById('gallery-data');
+    if (dataEl) {
+      const config = JSON.parse(dataEl.textContent ?? '{}');
+
+      const lightbox = new PhotoSwipeLightbox({
+        gallery: '.masonry',
+        children: 'a',
+        dataSource: config.items,
+        showHideAnimationType: 'zoom',
+        zoom: true,
+        wheelToZoom: true,
+        maxZoomLevel: 4,
+        bgOpacity: 0.94,
+        padding: { top: 20, bottom: 20, left: 12, right: 12 },
+        pswpModule: () => import('photoswipe'),
+      });
+
+      // Caption bar fed from the front-matter descriptions (may contain HTML).
+      lightbox.on('uiRegister', () => {
+        lightbox.pswp?.ui.registerElement({
+          name: 'gallery-caption',
+          order: 9,
+          isButton: false,
+          appendTo: 'root',
+          onInit: (el, pswp) => {
+            const update = () => {
+              const data = pswp.currSlide?.data;
+              const caption = data?.caption ?? '';
+              el.innerHTML = caption;
+              el.classList.toggle('has-caption', Boolean(caption));
+            };
+            pswp.on('change', update);
+            update();
+          },
+        });
+      });
+
+      // Load the original file only when the visitor actually zooms in.
+      lightbox.on('afterInit', () => {
+        const pswp = lightbox.pswp;
+        if (!pswp || !config.fullResOnZoom) return;
+        pswp.on('zoomPanUpdate', () => {
+          try {
+            const slide = pswp.currSlide;
+            const level = slide?.zoomLevel ?? pswp.zoomLevel ?? 1;
+            if (!slide?.data?.fullSrc || slide._fullRequested) return;
+            if (level > 1.3) {
+              slide._fullRequested = true;
+              const img = new Image();
+              img.onload = () => {
+                if (slide.content?.element instanceof HTMLImageElement) {
+                  slide.content.element.src = slide.data.fullSrc;
+                }
+              };
+              img.src = slide.data.fullSrc;
+            }
+          } catch {
+            /* zoom upgrade is best-effort */
+          }
+        });
+      });
+
+      lightbox.init();
+    }
+  </script>
+</Base>
