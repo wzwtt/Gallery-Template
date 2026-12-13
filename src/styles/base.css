@@ -33,6 +33,13 @@ picture,
 svg,
 video {
   display: block;
+}
+
+/* Content images are constrained to their container.
+   NOTE: never apply this to bare `img` — it clamps PhotoSwipe's
+   inline sizing and squashes zoomed-in lightbox images. */
+.smart-image img,
+.prose img {
   max-width: 100%;
 }
 

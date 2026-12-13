@@ -517,6 +517,15 @@
   color: var(--accent);
 }
 
+/* PhotoSwipe ----------------------------------------------------------------
+   PS5 sizes the slide image with inline px styles; global img resets
+   must never clamp it. */
+
+.pswp__img {
+  max-width: none;
+  max-height: none;
+}
+
 /* PhotoSwipe caption -------------------------------------------------------- */
 
 .pswp__gallery-caption {

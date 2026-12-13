@@ -28,15 +28,11 @@ jobs:
         run: npm run build
 
       # Informational: reports Lighthouse scores on every build.
+      # Budgets live in lighthouserc.json — the 404 page is scoped
+      # separately because it intentionally carries a noindex meta.
       - name: Run Lighthouse CI
         run: |
           npm install -g @lhci/cli@0.15.x
-          lhci autorun \
-            --collect.staticDistDir=dist \
-            --collect.numberOfRuns=2 \
-            --assert.assertions.categories:performance=0.9 \
-            --assert.assertions.categories:accessibility=0.95 \
-            --assert.assertions.categories:seo=0.95 \
-            --assert.assertions.categories:best-practices=0.9 || true
+          lhci autorun || true
         env:
           LHCI_GITHUB_APP_TOKEN: ${{ secrets.LHCI_GITHUB_APP_TOKEN }}
